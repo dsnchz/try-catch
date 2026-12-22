@@ -1,0 +1,284 @@
+# @dschz/try-catch
+
+> One function, `tryCatch`, that runs a function or awaits a promise and returns an `[error, data]` tuple instead of throwing. TypeScript, zero dependencies, ESM-only.
+
+This file is written for coding agents. Everything needed to use the library correctly is here.
+
+## Rules
+
+- The tuple order is `[error, data]`. On success `error` is `null`; on failure `data` is `null`.
+- Check `error`, never `data`. `null`, `undefined`, `0`, and `""` are all valid successful data.
+- `error` is always an `Error`. A thrown non-`Error` value is wrapped, and the original is in `error.cause`.
+- Sync function in, tuple out: do not `await`. Promise or async function in, promise of a tuple out: always `await`.
+- Pass a function for anything that can throw synchronously. `tryCatch(JSON.parse(x))` throws before `tryCatch` is called.
+- Do not chain `.then()` on the result. Use `await`.
+- `tryCatch` never throws and never rejects, so do not wrap it in `try/catch`.
+- There is no `finally` option, `trySync`, or `tryAsync`. The patterns below cover those cases.
+
+## API
+
+```ts
+type Success<T> = [error: null, data: T];
+type Failure<E extends Error = Error> = [error: E, data: null];
+type Result<T, E extends Error = Error> = Success<T> | Failure<E>;
+
+function tryCatch<T, E extends Error = Error>(input: PromiseLike<T>): Promise<Result<T, E>>;
+function tryCatch<T, E extends Error = Error>(input: () => T): Result<T, E>; // T is not a promise
+function tryCatch<T, E extends Error = Error>(input: () => PromiseLike<T>): Promise<Result<T, E>>;
+function tryCatch<T, E extends Error = Error>(
+  input: () => T | PromiseLike<T>,
+): Result<T, E> | Promise<Result<T, E>>;
+```
+
+```ts
+import { tryCatch, type Failure, type Result, type Success } from "@dschz/try-catch";
+```
+
+## Basic use
+
+Synchronous function:
+
+```ts
+const [err, config] = tryCatch(() => JSON.parse(text));
+if (err) return defaults;
+return config;
+```
+
+Promise:
+
+```ts
+const [err, res] = await tryCatch(fetch("/api/user"));
+```
+
+Several async steps with one error path:
+
+```ts
+const [err, user] = await tryCatch(async () => {
+  const res = await fetch("/api/user");
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return (await res.json()) as User;
+});
+```
+
+Function that may be sync or async. `await` works for both:
+
+```ts
+const [err, user] = await tryCatch(() => cache.get(id) ?? fetchUser(id));
+```
+
+Promise-like objects, such as lazy ORM queries:
+
+```ts
+const [err, rows] = await tryCatch(query);
+```
+
+## Replacing try/catch patterns
+
+Fallback value:
+
+```ts
+const [err, saved] = tryCatch(() => JSON.parse(text));
+const settings = err ? defaults : saved;
+```
+
+Different handling per error type:
+
+```ts
+const [err, user] = await tryCatch(fetchUser(id));
+if (err instanceof NotFoundError) return null;
+if (err) throw err;
+return user;
+```
+
+Rethrow with context:
+
+```ts
+const [err, user] = await tryCatch(fetchUser(id));
+if (err) throw new Error(`Could not load user ${id}`, { cause: err });
+return user;
+```
+
+Cleanup (`finally`). Put it on the line after the call, before any early return:
+
+```ts
+const [err, data] = await tryCatch(() => file.read());
+await file.close();
+if (err) return null;
+return data;
+```
+
+Cleanup that may also fail, without losing the first error:
+
+```ts
+const [err, data] = await tryCatch(() => file.read());
+const [closeErr] = await tryCatch(() => file.close());
+if (closeErr) console.error(closeErr);
+if (err) throw err;
+return data;
+```
+
+Retry:
+
+```ts
+let lastError: Error | null = null;
+for (let attempt = 0; attempt < 3; attempt++) {
+  const [err, user] = await tryCatch(fetchUser(id));
+  if (!err) return user;
+  lastError = err;
+}
+throw lastError;
+```
+
+Run in parallel and keep every outcome:
+
+```ts
+const results = await Promise.all(ids.map((id) => tryCatch(fetchUser(id))));
+const users = results.flatMap(([err, user]) => (err ? [] : [user]));
+```
+
+Run in parallel and fail if any fails:
+
+```ts
+const [err, users] = await tryCatch(Promise.all(ids.map(fetchUser)));
+```
+
+Timeout or cancellation:
+
+```ts
+const [err, res] = await tryCatch(fetch(url, { signal: AbortSignal.timeout(5000) }));
+if (err?.name === "TimeoutError") return null;
+```
+
+Ignore a failure on purpose:
+
+```ts
+await tryCatch(() => sendAnalytics());
+```
+
+Return a result for the caller to handle:
+
+```ts
+const loadUser = (id: string): Promise<Result<User>> => tryCatch(fetchUser(id));
+```
+
+## Special cases
+
+Get a promise without awaiting it. Return it inside an object:
+
+```ts
+const [err, box] = tryCatch(() => ({ pending: requests.read(id) }));
+// box.pending is the promise itself
+```
+
+Generators and streams throw while being iterated, so iterate inside the function:
+
+```ts
+const [err, rows] = tryCatch(() => [...parseRows(text)]);
+```
+
+```ts
+const [err] = await tryCatch(async () => {
+  for await (const chunk of stream) handle(chunk);
+});
+```
+
+Methods that use `this`. Call them from an arrow function; `tryCatch(client.connect)` loses `this`:
+
+```ts
+const [err] = await tryCatch(() => client.connect());
+```
+
+Thrown values that are not errors:
+
+```ts
+const [err] = tryCatch(() => {
+  throw { message: "Not found", status: 404 };
+});
+// err.message === "Not found"
+// err.cause is the original { message, status } object
+```
+
+Custom error type. This is an unchecked assertion, so prefer `instanceof`:
+
+```ts
+const [err, user] = await tryCatch<User, NotFoundError>(fetchUser(id));
+```
+
+`return`, `break`, and `yield` inside the callback do not affect the outer function. Act on `err` after the call.
+
+## Full-stack frameworks
+
+Many frameworks navigate by throwing. `tryCatch` catches that, so the navigation is lost. This applies to:
+
+- SvelteKit: `redirect()`, `error()`
+- Next.js: `redirect()`, `notFound()`
+- React Router, TanStack Router, Solid: anything thrown to navigate, such as `throw redirect(...)`
+
+Call them outside `tryCatch`:
+
+```ts
+const [err, user] = await tryCatch(fetchUser(id));
+if (err) error(500, "Could not load user");
+if (!user) redirect(303, "/login");
+```
+
+If the wrapped code may navigate on its own, rethrow right after the call.
+
+SvelteKit:
+
+```ts
+import { isHttpError, isRedirect } from "@sveltejs/kit";
+
+if (err && (isRedirect(err.cause) || isHttpError(err.cause))) throw err.cause;
+```
+
+Next.js:
+
+```ts
+import { unstable_rethrow } from "next/navigation";
+
+if (err) unstable_rethrow(err);
+```
+
+React Router, TanStack Router, and Solid, where a redirect is thrown as a `Response`:
+
+```ts
+if (err?.cause instanceof Response) throw err.cause;
+```
+
+Never send the tuple from server to client. `JSON.stringify` turns an `Error` into `{}`, a SvelteKit server `load` fails with a 500, and Next.js redacts the message in production. Return plain data:
+
+```ts
+const [err, user] = await tryCatch(fetchUser(id));
+return err ? { ok: false, message: "Could not load user" } : { ok: true, user };
+```
+
+## Common mistakes
+
+```ts
+// WRONG: throws before tryCatch runs
+tryCatch(JSON.parse(text));
+// RIGHT
+tryCatch(() => JSON.parse(text));
+
+// WRONG: the order is [error, data]
+const [data, err] = await tryCatch(fetchUser(id));
+// RIGHT
+const [err, data] = await tryCatch(fetchUser(id));
+
+// WRONG: treats valid empty data as a failure
+if (!data) throw new Error("failed");
+// RIGHT
+if (err) throw err;
+
+// WRONG: fetch does not reject on HTTP error statuses, so a 404 is a success here
+const [err, res] = await tryCatch(fetch(url));
+// RIGHT: also check the response
+if (err || !res.ok) return null;
+```
+
+## Links
+
+- [Source](https://github.com/dsnchz/try-catch/blob/main/src/index.ts): the whole implementation is one small file
+- [README](https://github.com/dsnchz/try-catch/blob/main/README.md)
+- [Changelog](https://github.com/dsnchz/try-catch/blob/main/CHANGELOG.md)

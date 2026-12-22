@@ -238,6 +238,10 @@ const [err, data] = await tryCatch<MyType, MyError>(async () => doSomething());
 
 The error type is an assertion, not a runtime check: anything else that gets thrown is still typed as `MyError`. Use `instanceof` when you need to be sure.
 
+## For AI Coding Agents
+
+[`llms.txt`](llms.txt) is a compact guide to every use case, written for coding agents. It ships with the package at `node_modules/@dschz/try-catch/llms.txt`.
+
 ## License
 
 MIT © [Daniel Sanchez](https://github.com/thedanchez)

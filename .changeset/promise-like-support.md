@@ -17,6 +17,7 @@ Support every awaitable and make error wrapping more robust.
 
 - `tryCatch` accepts functions typed `() => T | Promise<T>`. `await` the result to get the
   same tuple either way.
+- `llms.txt`, a guide to every use case for coding agents, ships with the package.
 
 **Changed**
 

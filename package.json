@@ -30,7 +30,8 @@
     "url": "git+https://github.com/dsnchz/try-catch.git"
   },
   "files": [
-    "dist"
+    "dist",
+    "llms.txt"
   ],
   "type": "module",
   "sideEffects": false,
