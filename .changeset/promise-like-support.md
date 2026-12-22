@@ -25,3 +25,6 @@ Support every awaitable and make error wrapping more robust.
   `tryCatch(() => ({ query }))`.
 - A thrown non-`Error` object with a string `message` now keeps that message instead of
   becoming `"[object Object]"`. The original value is still available as `error.cause`.
+- The package can now be loaded with `require()` on Node versions that support requiring ES
+  modules. It is still ESM-only.
+- The package is marked as free of side effects, so bundlers can drop it when unused.

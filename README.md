@@ -142,13 +142,38 @@ const [err, res] = await tryCatch(() => fetch(buildUrl()));
 tryCatch(() => fetch(buildUrl())).then(([err, res]) => {});
 ```
 
+### Framework redirects
+
+Some frameworks implement redirects by throwing, such as `redirect()` in SvelteKit and Next.js. SvelteKit's `error()` works the same way. Inside `tryCatch` they are caught like any other throw, so the redirect never happens. Call them outside:
+
+```ts
+const [err, user] = await tryCatch(getUser(id));
+
+if (err) error(500, "Could not load user");
+if (!user) redirect(303, "/login");
+```
+
+If the code you are wrapping may redirect on its own, rethrow what it threw:
+
+```ts
+// SvelteKit: not an Error, so the original is in `cause`
+if (err && (isRedirect(err.cause) || isHttpError(err.cause))) throw err.cause;
+
+// Next.js: already an Error, so `err` is the original
+if (err) unstable_rethrow(err);
+```
+
 ## Types
 
 All types are exported for use in your own type definitions:
 
 ```ts
-import { tryCatch, Result, Success, Failure } from "@dschz/try-catch";
+import { tryCatch, type Result, type Success, type Failure } from "@dschz/try-catch";
+```
 
+They are defined as:
+
+```ts
 type Success<T> = [error: null, data: T];
 type Failure<E extends Error = Error> = [error: E, data: null];
 type Result<T, E extends Error = Error> = Success<T> | Failure<E>;
@@ -179,6 +204,8 @@ class MyError extends Error {
 
 const [err, data] = await tryCatch<MyType, MyError>(async () => doSomething());
 ```
+
+The error type is an assertion, not a runtime check: anything else that gets thrown is still typed as `MyError`. Use `instanceof` when you need to be sure.
 
 ## License
 
