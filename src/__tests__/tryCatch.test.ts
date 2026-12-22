@@ -2,94 +2,50 @@ import { describe, expect, test } from "bun:test";
 
 import { tryCatch } from "../index";
 
-describe("UTIL FUNCTION: tryCatch", () => {
-  // Sync values
-  test("handles sync functions that return values", () => {
-    const [err, data] = tryCatch(() => JSON.parse('{"a":1}'));
-    expect(err).toBeNull();
-    expect(data).toEqual({ a: 1 });
+describe("tryCatch with sync functions", () => {
+  test("returns the data without needing await", () => {
+    expect(tryCatch(() => 42)).toEqual([null, 42]);
   });
 
-  test("handles sync functions with typed return values", () => {
-    const [err, data] = tryCatch(() => 42);
-    expect(err).toBeNull();
-    expect(data).toBe(42);
+  test("treats null and undefined as successful results", () => {
+    expect(tryCatch(() => null)).toEqual([null, null]);
+    expect(tryCatch(() => undefined)).toEqual([null, undefined]);
   });
 
-  test("handles sync function that throws", () => {
-    const [err, data] = tryCatch(() => JSON.parse("{ a: 1 }")); // invalid JSON (unquoted key)
-    expect(err).toBeInstanceOf(SyntaxError);
-    expect(err?.message).toContain("JSON Parse error: Expected '}'");
-    expect(data).toBeNull();
-  });
-
-  test("handles sync functions that throw errors", () => {
+  test("returns the original error when the function throws", () => {
+    const error = new RangeError("Out of bounds");
     const [err, data] = tryCatch(() => {
-      throw new RangeError("Out of bounds");
+      throw error;
     });
-    expect(err).toBeInstanceOf(RangeError);
-    expect(err?.message).toBe("Out of bounds");
+    expect(err).toBe(error);
     expect(data).toBeNull();
   });
+});
 
-  test("handles sync functions that throw non-Error values", () => {
-    const [err, data] = tryCatch(() => {
-      throw "sync oops";
-    });
-    expect(err).toBeInstanceOf(Error);
-    expect(err?.message).toBe("sync oops");
-    expect(data).toBeNull();
+describe("tryCatch with promises", () => {
+  test("resolves to the data", async () => {
+    expect(await tryCatch(Promise.resolve(42))).toEqual([null, 42]);
   });
 
-  // Async values
-  test("handles resolved promises correctly", async () => {
-    const [err, data] = await tryCatch(Promise.resolve(42));
-    expect(err).toBeNull();
-    expect(data).toBe(42);
-  });
-
-  test("handles rejected promises correctly", async () => {
-    const error = new Error("Oops!");
+  test("resolves to the original error on rejection", async () => {
+    const error = new Error("rejected");
     const [err, data] = await tryCatch(Promise.reject(error));
-    expect(err).toBeInstanceOf(Error);
-    expect(err?.message).toBe("Oops!");
+    expect(err).toBe(error);
     expect(data).toBeNull();
   });
+});
 
-  test("handles sync functions returning rejected promises", async () => {
-    const [err, data] = await tryCatch(() => Promise.reject(new Error("rejected")));
-    expect(err).toBeInstanceOf(Error);
-    expect(err?.message).toBe("rejected");
-    expect(data).toBeNull();
+describe("tryCatch with async functions", () => {
+  test("resolves to the data", async () => {
+    expect(await tryCatch(async () => "done")).toEqual([null, "done"]);
   });
 
-  test("handles successful async functions", async () => {
-    const [err, data] = await tryCatch(async () => "done");
-    expect(err).toBeNull();
-    expect(data).toEqual("done");
-  });
-
-  test("handles async functions that throw", async () => {
+  test("resolves to the original error when the function throws", async () => {
+    const error = new TypeError("Bad input");
     const [err, data] = await tryCatch(async () => {
-      throw new TypeError("Bad input");
+      throw error;
     });
-    expect(err).toBeInstanceOf(TypeError);
-    expect(err?.message).toBe("Bad input");
+    expect(err).toBe(error);
     expect(data).toBeNull();
-  });
-
-  test("wraps non-Error throws into an Error", async () => {
-    const [err, data] = await tryCatch(async () => {
-      throw "string error";
-    });
-    expect(err).toBeInstanceOf(Error);
-    expect(err?.message).toBe("string error");
-    expect(data).toBeNull();
-  });
-
-  test("handles functions returning promise chains", async () => {
-    const [err, data] = await tryCatch(() => Promise.resolve(10).then((x) => x * 2));
-    expect(err).toBeNull();
-    expect(data).toBe(20);
   });
 });

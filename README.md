@@ -10,7 +10,7 @@
 
 ## Features
 
-- Supports synchronous functions, async functions, and direct promises
+- Supports synchronous functions, async functions, promises, and any other awaitable object
 - Returns the appropriate type based on input — no unnecessary `await` for sync functions
 - Strongly typed with exported `Result<T, E>`, `Success<T>`, and `Failure<E>` types
 - Non-Error throws are automatically wrapped in an `Error` with `cause`
@@ -47,6 +47,12 @@ const [err, data] = tryCatch(() => {
   throw "string error";
 });
 // err.message === "string error", err.cause === "string error"
+
+// Thrown objects keep their own message
+const [err, data] = tryCatch(() => {
+  throw { message: "Not found", status: 404 };
+});
+// err.message === "Not found", err.cause is the original object
 ```
 
 ### Async functions
@@ -78,7 +84,43 @@ Returns `Promise<Result<T, E>>`:
 const [err, data] = await tryCatch(() => fetch("/api").then((r) => r.json()));
 ```
 
-## Important Note
+### Promise-like objects
+
+Anything you can `await` works, including objects that aren't real `Promise` instances, such as the lazy query builders found in many ORMs:
+
+```ts
+const [err, users] = await tryCatch(db.select().from(usersTable));
+```
+
+### Functions that may be sync or async
+
+`await` the result and you get the same tuple either way:
+
+```ts
+const [err, user] = await tryCatch(() => cache.get(id) ?? fetchUser(id));
+```
+
+### Promises as plain data
+
+`tryCatch` awaits any promise your function returns. When you want the promise itself, return it inside an object:
+
+```ts
+const [err, box] = tryCatch(() => ({ pending: requestCache.read(key) }));
+// box.pending is the cached promise, not its resolved value
+```
+
+### Cleanup
+
+There is no `finally` option because you don't need one. `tryCatch` never throws, so the next line always runs. Put cleanup before any early return:
+
+```ts
+const [err, data] = await tryCatch(() => readAll(file));
+await file.close();
+
+if (err) return;
+```
+
+## Important Notes
 
 Always wrap expressions that might throw in a function. This ensures the error is caught inside the try-catch scope:
 
@@ -88,6 +130,16 @@ tryCatch(() => JSON.parse("{ malformed }"));
 
 // INCORRECT — JSON.parse evaluates and throws before tryCatch is even called
 tryCatch(JSON.parse("{ malformed }"));
+```
+
+Always `await` async work instead of chaining `.then()` on the result. If a non-`async` function throws before it returns its promise, `tryCatch` returns the failure tuple directly, which `await` handles and `.then()` does not:
+
+```ts
+// CORRECT, even if buildUrl() throws
+const [err, res] = await tryCatch(() => fetch(buildUrl()));
+
+// INCORRECT — there is no promise to chain on if buildUrl() throws
+tryCatch(() => fetch(buildUrl())).then(([err, res]) => {});
 ```
 
 ## Types
