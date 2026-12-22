@@ -97,7 +97,6 @@ export default defineConfig([
     plugins: {
       solid: {
         meta: solid.plugins.solid.meta,
-        // @ts-expect-error — Solid config typing is a bit off
         rules: solid.plugins.solid.rules,
       },
     },
