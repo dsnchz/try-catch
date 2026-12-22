@@ -50,4 +50,17 @@ describe("wrapping non-Error throws", () => {
     const [asyncErr] = await tryCatch(Promise.reject(thrown));
     expect(asyncErr?.cause).toBe(thrown);
   });
+
+  test("never throws itself, even when the value rejects every operation", async () => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+
+    const [syncErr, syncData] = tryCatch(throwing(proxy));
+    expect(syncErr?.message).toBe("Unknown error");
+    expect(syncData).toBeNull();
+
+    const [asyncErr, asyncData] = await tryCatch(async () => throwing(proxy)());
+    expect(asyncErr?.message).toBe("Unknown error");
+    expect(asyncData).toBeNull();
+  });
 });

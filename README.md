@@ -142,9 +142,25 @@ const [err, res] = await tryCatch(() => fetch(buildUrl()));
 tryCatch(() => fetch(buildUrl())).then(([err, res]) => {});
 ```
 
-### Framework redirects
+### Generators
 
-Some frameworks implement redirects by throwing, such as `redirect()` in SvelteKit and Next.js. SvelteKit's `error()` works the same way. Inside `tryCatch` they are caught like any other throw, so the redirect never happens. Call them outside:
+Calling a generator runs none of its code, so there is nothing to catch until you iterate. Iterate inside the function:
+
+```ts
+// CORRECT
+const [err, rows] = tryCatch(() => [...parseRows(input)]);
+
+// INCORRECT — errors are thrown later, by the loop that reads `rows`
+const [err, rows] = tryCatch(() => parseRows(input));
+```
+
+The same goes for async generators and streams: put the `for await` loop inside the function.
+
+## Full-Stack Frameworks
+
+### Redirects and "not found"
+
+Many frameworks navigate by throwing. Inside `tryCatch` that is caught like any other throw, so the navigation never happens. Keep those calls outside:
 
 ```ts
 const [err, user] = await tryCatch(getUser(id));
@@ -153,14 +169,29 @@ if (err) error(500, "Could not load user");
 if (!user) redirect(303, "/login");
 ```
 
-If the code you are wrapping may redirect on its own, rethrow what it threw:
+This applies to `redirect()` and `error()` in SvelteKit, `redirect()` and `notFound()` in Next.js, and anything you `throw` to navigate in React Router, TanStack Router, or Solid.
+
+If the code you are wrapping may navigate on its own, rethrow what it threw:
 
 ```ts
-// SvelteKit: not an Error, so the original is in `cause`
+// SvelteKit — isRedirect and isHttpError from "@sveltejs/kit"
 if (err && (isRedirect(err.cause) || isHttpError(err.cause))) throw err.cause;
 
-// Next.js: already an Error, so `err` is the original
+// Next.js — unstable_rethrow from "next/navigation"
 if (err) unstable_rethrow(err);
+
+// React Router, TanStack Router, and Solid — redirects are thrown as a Response
+if (err?.cause instanceof Response) throw err.cause;
+```
+
+### Sending results to the browser
+
+Don't send the tuple itself from the server to the client, because `Error` objects don't travel well. `JSON.stringify` turns them into `{}`, SvelteKit refuses to serialize them from a server `load`, and Next.js replaces their message in production. Return plain data instead, which also keeps internal error details on the server:
+
+```ts
+const [err, posts] = await tryCatch(getPosts());
+
+return err ? { ok: false, message: "Could not load posts" } : { ok: true, posts };
 ```
 
 ## Types

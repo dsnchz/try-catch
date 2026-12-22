@@ -11,7 +11,7 @@ Support every awaitable and make error wrapping more robust.
   `TypeError: input is not a function` when passed directly. When returned from a function
   they were handed back un-awaited as `[null, query]`, so a failure looked like a success.
 - `tryCatch` no longer throws when the thrown value cannot be converted to a string, such as
-  `Object.create(null)`.
+  `Object.create(null)`, or rejects every operation, such as a revoked proxy.
 
 **Added**
 

@@ -99,15 +99,15 @@ const isPromiseLike = <T>(value: unknown): value is PromiseLike<T> =>
   (typeof value === "object" || typeof value === "function") &&
   typeof (value as { then?: unknown }).then === "function";
 
-const toError = (thrown: unknown): Error =>
-  thrown instanceof Error ? thrown : new Error(describe(thrown), { cause: thrown });
-
-const describe = (thrown: unknown): string => {
+/** Must never throw: it is what keeps `tryCatch` itself from throwing. */
+const toError = (thrown: unknown): Error => {
+  let message = "Unknown error";
   try {
-    const message = (thrown as { message?: unknown } | null | undefined)?.message;
-    return typeof message === "string" ? message : String(thrown);
+    if (thrown instanceof Error) return thrown;
+    const own = (thrown as { message?: unknown } | null | undefined)?.message;
+    message = typeof own === "string" ? own : String(thrown);
   } catch {
-    // e.g. `Object.create(null)`, which has no string conversion
-    return "Unknown error";
+    // `Object.create(null)` has no string conversion; a revoked proxy rejects every access
   }
+  return new Error(message, { cause: thrown });
 };
